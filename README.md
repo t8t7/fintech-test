@@ -9,19 +9,20 @@
 
 
 ## 📁 Структура проекта
+```text
 fintech-test/
 ├── app/
 │   ├── __init__.py
-│   ├── main.py        # Роуты (API)
-│   ├── models.py      # Таблицы БД
-│   ├── schemas.py     # Pydantic модели для валидации JSON
-│   ├── database.py    # Подключение к БД
-│   └── payment_worker.py # Фоновая отправка с ретраями
+│   ├── main.py          # Роуты (API)
+│   ├── models.py        # Таблицы БД
+│   ├── schemas.py       # Pydantic-модели
+│   ├── database.py      # Подключение к БД
+│   └── payment_worker.py # Фоновая отправка
 ├── requirements.txt
 ├── Dockerfile
 ├── compose.yaml
 └── README.md
-
+```
 
 ## Как запустить
 В терменале выполните команду:
