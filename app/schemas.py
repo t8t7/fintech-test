@@ -8,13 +8,12 @@ import re
 class OperationCreate(BaseModel):
     operationId: str = Field(..., min_length=1)
     amount: str
-    currency: Literal["RUB"]  # По ТЗ поддерживается только RUB
+    currency: Literal["RUB"]  
     description: Optional[str] = None
 
     @field_validator("amount")
     @classmethod
-    def validate_amount(cls, v: str):
-        # Строгая проверка: числа, опционально точка и до 2 знаков после нее
+    def validate_amount(cls, v: str):        
         if not re.match(r"^\d+(\.\d{1,2})?$", v):
             raise ValueError(
                 "Amount must be a positive decimal string with up to 2 decimal places")
@@ -31,7 +30,7 @@ class OperationResponse(BaseModel):
     status: str
     providerPaymentId: Optional[str]
 
-    # Настройки для автоматического маппинга из базы SQLAlchemy
+    #базы SQLAlchemy
     class Config:
         from_attributes = True
 

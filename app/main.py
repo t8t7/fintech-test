@@ -7,19 +7,14 @@ from fastapi import BackgroundTasks
 from fastapi.responses import JSONResponse
 from app.payment_worker import send_to_provider
 from fastapi import Response
-
 from app.database import engine, Base, get_db
 from app import models, schemas
 
 app = FastAPI(title="Payment Candidate Service")
 
-# Создание таблиц при запуске (в реальном проде юзают alembic, но для тестового этого хватит)
-
-
 @app.on_event("startup")
 async def startup_event():
     async with engine.begin() as conn:
-        # Внимание: если файл базы есть, таблицы не пересоздаются (данные сохраняются)
         await conn.run_sync(Base.metadata.create_all)
 
 
@@ -33,7 +28,7 @@ async def create_operation(op_in: schemas.OperationCreate, db: AsyncSession = De
     # 1. Создаем объект операции
     new_op = models.Operation(
         id=op_in.operationId,
-        amount=op_in.amount,  # SQLite сохранит как Numeric, FastAPI вернет как строку
+        amount=op_in.amount,  
         currency=op_in.currency,
         description=op_in.description,
         status="CREATED"
@@ -112,9 +107,7 @@ async def submit_operation(
     background_tasks: BackgroundTasks, 
     db: AsyncSession = Depends(get_db)
 ):
-    async with db.begin(): # Открываем явную транзакцию
-        # Строгое чтение с блокировкой строки (FOR UPDATE)
-        # Это спасет от состояния гонки, если дернуть роут 5 раз одновременно
+    async with db.begin(): 
         result = await db.execute(
             select(models.Operation).where(models.Operation.id == id).with_for_update()
         )
@@ -123,7 +116,7 @@ async def submit_operation(
         if not op:
             raise HTTPException(status_code=404, detail="Operation not found")
 
-        # Если статус уже обрабатывается или завершен — не создаем новое намерение (Требование ТЗ)
+        
         if op.status in ["PROCESSING", "COMPLETED", "REJECTED"]:
             return JSONResponse(
                 status_code=200,
@@ -137,7 +130,7 @@ async def submit_operation(
                 }
             )
 
-        # Если статус CREATED — переводим в PROCESSING
+        
         if op.status == "CREATED":
             op.status = "PROCESSING"
             
@@ -149,15 +142,10 @@ async def submit_operation(
                 message="Intent to send saved, background processing started"
             )
             db.add(new_event)
-            
-            # Данные будут закомичены в БД по выходу из блока `async with db.begin()`
-            # Это гарантирует, что "намерение сохранено до внешнего вызова" (Требование ТЗ)
-    
-    # ВАЖНО: Добавляем фоновую задачу ТОЛЬКО после успешного коммита транзакции
-    # Если приложение упадет на этом месте, при рестарте мы найдем статус PROCESSING и запустим воркер снова
+
     background_tasks.add_task(send_to_provider, op.id, str(op.amount), op.currency)
 
-    # Возвращаем 202 Accepted как просят в ТЗ
+    
     return JSONResponse(
         status_code=202,
         content={
@@ -177,27 +165,20 @@ async def process_receipt(receipt: schemas.ReceiptRequest, db: AsyncSession = De
             select(models.Operation).where(models.Operation.id == receipt.operationId).with_for_update()
         )
         op = result.scalars().first()
-
-        # Если операции нет, по REST API это 404
         if not op:
             raise HTTPException(status_code=404, detail="Operation not found")
-
+        
         # 2. Проверка providerPaymentId
         if op.provider_payment_id is None:
-            # Если еще нет (квитанция пришла до ответа провайдера) - устанавливаем
             op.provider_payment_id = receipt.providerPaymentId
         elif op.provider_payment_id != receipt.providerPaymentId:
-            # Если не совпадает после установления связи - 409
             raise HTTPException(status_code=409, detail="Provider Payment ID mismatch")
 
         # 3. Логика изменения статуса
         if op.status in ["COMPLETED", "REJECTED"]:
-            # Операция уже в финальном статусе
             if op.status == receipt.result:
-                # Повтор той же квитанции -> 204
                 return Response(status_code=204)
             else:
-                # Поздняя квитанция с противоположным результатом -> фиксируется как проигнорированная, статус не меняет
                 new_event = models.Event(
                     operation_id=op.id,
                     type="IGNORED_RECEIPT",
@@ -209,7 +190,6 @@ async def process_receipt(receipt: schemas.ReceiptRequest, db: AsyncSession = De
                 return Response(status_code=204)
         
         elif op.status == "PROCESSING":
-            # Нормальный флоу: переводим в финальный статус
             old_status = op.status
             op.status = receipt.result
             
@@ -224,7 +204,4 @@ async def process_receipt(receipt: schemas.ReceiptRequest, db: AsyncSession = De
             return Response(status_code=204)
             
         else:
-            # Теоретически, коллбек может прийти когда статус CREATED, 
-            # но по ТЗ провайдер не знает об операции до submit. 
-            # Оставим защиту на всякий случай
             return Response(status_code=204)

@@ -6,7 +6,7 @@ from app.database import Base
 class Operation(Base):
     __tablename__ = "operations"
 
-    id = Column(String, primary_key=True, index=True)  # Это operationId
+    id = Column(String, primary_key=True, index=True)  
     amount = Column(Numeric(10, 2), nullable=False)
     currency = Column(String, nullable=False)
     description = Column(String, nullable=True)
